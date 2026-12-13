@@ -11,7 +11,7 @@ ${ariaSnapshot}
 **Instructions:**
 1. Examine the screenshot and accessibility tree to identify ALL interactive elements (buttons, links, inputs, selects, checkboxes, etc.)
 2. For each element, provide a Playwright locator using this priority: getByRole > getByLabel > getByText > getByTestId > CSS locator
-3. Suggest test scenarios that cover meaningful user interactions
+3. Suggest test scenarios that cover meaningful user interactions. Include happy paths (successful use), edge cases (boundary, empty, unusual-but-valid input), and negative cases (invalid input the page should reject)
 4. Identify form flows (groups of inputs + submit)
 
 **Locator Format Examples:**
@@ -38,7 +38,8 @@ Respond with ONLY a JSON object matching this schema:
       "name": "Test scenario name",
       "description": "What this test verifies",
       "steps": ["Step 1", "Step 2"],
-      "priority": "high|medium|low"
+      "priority": "high|medium|low",
+      "kind": "happy|edge|negative"
     }
   ],
   "formFlows": [

@@ -17,7 +17,12 @@ export default defineConfig({
     strategy: 'bfs',
     // include: ['/dashboard.*'],
     // exclude: ['/api.*', '/admin.*'],
+    // Depth 2: infer personas and explore their happy/edge/negative journeys
+    // personas: { enabled: true, maxPersonas: 3, maxJourneysPerPersona: 4, kinds: ['happy', 'edge', 'negative'] },
   },
+  // Expert AI jury (QA lead, UX, accessibility, security) reviews and revises the test plan and each test.
+  // Each review costs one model call per judge; set enabled: false or trim judges to reduce cost.
+  // jury: { enabled: true, judges: ['qa-lead', 'ux', 'accessibility', 'security'], minScore: 7, maxRevisions: 1 },
   browser: {
     headed: false,
     viewportWidth: 1280,

@@ -1,18 +1,11 @@
-import { Explorer, defineConfig, TestWriter, createProvider, ManifestManager, urlToFilename } from '@playwright-ai-bot/core';
-import type { PlaywrightBotConfig, ManifestEntry } from '@playwright-ai-bot/core';
+import { Explorer, createRuntime, generateAndPersist } from '@playwright-ai-bot/core';
+import type { PlaywrightBotConfig, AppModel, UserFlow, Verdict } from '@playwright-ai-bot/core';
 import { loadConfig } from '../config-loader.js';
+import { buildCliConfig } from '../cli-config.js';
+import type { CliConfigOptions } from '../cli-config.js';
 import { ConsoleReporter } from '../reporter.js';
 
-interface ExploreOptions {
-  depth: string;
-  maxPages: string;
-  output: string;
-  provider: string;
-  model?: string;
-  headed: boolean;
-  authState?: string;
-  include?: string;
-  exclude?: string;
+interface ExploreOptions extends CliConfigOptions {
   dryRun: boolean;
   config?: string;
 }
@@ -21,41 +14,14 @@ export async function exploreCommand(url: string, options: ExploreOptions): Prom
   const reporter = new ConsoleReporter();
 
   try {
-    // Load config file if present, merge with CLI options
     const fileConfig = await loadConfig(options.config);
 
-    const config = defineConfig({
-      ...fileConfig,
-      baseUrl: url,
-      ai: {
-        ...fileConfig?.ai,
-        provider: options.provider as PlaywrightBotConfig['ai']['provider'],
-        model: options.model ?? fileConfig?.ai?.model,
-      },
-      explore: {
-        ...fileConfig?.explore,
-        depth: parseInt(options.depth, 10) as 1 | 2,
-        maxPages: parseInt(options.maxPages, 10),
-        include: options.include?.split(',').map((s) => s.trim()),
-        exclude: options.exclude?.split(',').map((s) => s.trim()),
-      },
-      browser: {
-        ...fileConfig?.browser,
-        headed: options.headed,
-      },
-      auth: {
-        ...fileConfig?.auth,
-        ...(options.authState ? { storageState: options.authState } : {}),
-      },
-      output: {
-        ...fileConfig?.output,
-        dir: options.output,
-      },
-    });
+    const config = buildCliConfig(url, options, fileConfig);
 
     reporter.start(config);
 
-    const explorer = new Explorer(config);
+    const runtime = await createRuntime(config);
+    const explorer = new Explorer(config, { provider: runtime.provider, panel: runtime.panel ?? null, verifier: runtime.verifier ?? null });
 
     // Wire up events
     explorer.on('page:start', (pageUrl: string, index: number) => {
@@ -74,8 +40,36 @@ export async function exploreCommand(url: string, options: ExploreOptions): Prom
       reporter.flowStart(objective);
     });
 
-    explorer.on('flow:complete', () => {
-      reporter.flowComplete();
+    explorer.on('flow:complete', (flow: UserFlow) => {
+      reporter.flowComplete(flow);
+    });
+
+    explorer.on('flow:error', (objective: string, error: Error) => {
+      reporter.flowError(objective, error);
+    });
+
+    explorer.on('appmodel:start', (pageCount: number) => {
+      reporter.appModelStart(pageCount);
+    });
+
+    explorer.on('appmodel:complete', (model: AppModel, plannedJourneys: number) => {
+      reporter.appModelComplete(model, plannedJourneys);
+    });
+
+    explorer.on('appmodel:error', (error: Error) => {
+      reporter.appModelError(error);
+    });
+
+    explorer.on('jury:verdict', (_subject: string, verdict: Verdict, revisions: number) => {
+      reporter.appModelVerdict(verdict, revisions);
+    });
+
+    explorer.on('variants:error', (source: string, error: Error) => {
+      reporter.flowError(`variants of ${source}`, error);
+    });
+
+    explorer.on('jury:error', (_subject: string, error: Error) => {
+      reporter.juryError('app model', error);
     });
 
     explorer.on('progress', (visited: number, total: number) => {
@@ -85,67 +79,21 @@ export async function exploreCommand(url: string, options: ExploreOptions): Prom
     // Run exploration
     const result = await explorer.explore(url);
 
-    // Generate tests
     reporter.generatingTests();
-    const provider = await createProvider(config.ai);
-    const writer = new TestWriter(provider, {
+    const { tests, failures } = await generateAndPersist(result, runtime.author, {
       outputDir: config.output.dir,
       dryRun: options.dryRun,
+      saveReport: config.output.saveReport,
+      panel: runtime.panel,
+      runner: runtime.runner,
+      maxRepairs: config.execution.maxRepairs,
+      onReview: (test) => reporter.testReviewed(test),
     });
+    reporter.runSummary(tests);
+    reporter.reviewSummary(tests);
+    reporter.generationFailures(failures);
 
-    const pageTests = await writer.generateFromPages(result.pages);
-    const flowTests = await writer.generateFromFlows(result.flows);
-    const allTests = [...pageTests, ...flowTests];
-
-    if (!options.dryRun) {
-      await writer.writeTests(allTests);
-
-      // Update manifest
-      const manifest = new ManifestManager(config.output.dir);
-      const manifestEntries: ManifestEntry[] = allTests.map((test) => {
-        const page = result.pages.find((p) => p.url === test.url);
-        const slug = urlToFilename(test.url);
-        return {
-          filePath: test.source === 'flow'
-            ? `flows/${test.filePath.split('/').pop()!}`
-            : `${slug}.spec.ts`,
-          url: test.url,
-          source: test.source,
-          ariaSnapshot: page?.ariaSnapshot ?? '',
-          generatedAt: new Date().toISOString(),
-          slug,
-        };
-      });
-      await manifest.addEntries(manifestEntries);
-    }
-
-    // Save report
-    if (config.output.saveReport && !options.dryRun) {
-      const { writeFile, mkdir } = await import('fs/promises');
-      const { join } = await import('path');
-      const reportDir = join(config.output.dir, '.reports');
-      await mkdir(reportDir, { recursive: true });
-
-      // Serialize without screenshot buffers for JSON
-      const serializableResult = {
-        ...result,
-        pages: result.pages.map((p) => ({
-          ...p,
-          screenshot: undefined,
-          ariaSnapshot: p.ariaSnapshot,
-        })),
-        flows: result.flows.map((f) => ({
-          ...f,
-          steps: f.steps.map((s) => ({ ...s, screenshot: undefined })),
-        })),
-      };
-      await writeFile(
-        join(reportDir, `report-${Date.now()}.json`),
-        JSON.stringify(serializableResult, null, 2),
-      );
-    }
-
-    reporter.complete(result.pagesExplored, allTests.length, result.duration, options.dryRun);
+    reporter.complete(result.pagesExplored, tests.length, result.duration, options.dryRun);
   } catch (err) {
     reporter.error(err instanceof Error ? err : new Error(String(err)));
     process.exit(1);

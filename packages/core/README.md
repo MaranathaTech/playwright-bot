@@ -47,10 +47,11 @@ export default defineConfig({
     model: 'claude-sonnet-4-5-20250929',
   },
   explore: {
-    depth: 2,          // 1 = page analysis, 2 = interactive flows
+    depth: 2,          // 1 = page analysis, 2 = persona-driven journeys
     maxPages: 30,
     strategy: 'bfs',   // 'bfs' | 'dfs'
     exclude: ['/admin.*', '/api.*'],
+    personas: { maxPersonas: 3, maxJourneysPerPersona: 4, kinds: ['happy', 'edge', 'negative'] },
   },
   browser: {
     headed: false,

@@ -30,3 +30,4 @@ coverage/
 
 # npm tarballs
 *.tgz
+.tmp-runs/

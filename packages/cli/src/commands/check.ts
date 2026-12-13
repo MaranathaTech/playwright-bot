@@ -1,12 +1,11 @@
 import {
   Explorer,
   defineConfig,
-  TestWriter,
-  createProvider,
-  ManifestManager,
+  createRuntime,
+  generateAndPersist,
   StalenessChecker,
 } from '@playwright-ai-bot/core';
-import type { PlaywrightBotConfig, ManifestEntry, CheckResult } from '@playwright-ai-bot/core';
+import type { PlaywrightBotConfig, CheckResult } from '@playwright-ai-bot/core';
 import { loadConfig } from '../config-loader.js';
 import { ConsoleReporter } from '../reporter.js';
 
@@ -70,34 +69,13 @@ export async function checkCommand(url: string | undefined, options: CheckOption
     // Auto-fix stale tests
     const staleResults = results.filter((r) => r.status === 'stale');
     if (options.fix && staleResults.length > 0) {
-      const provider = await createProvider(config.ai);
-      const writer = new TestWriter(provider, { outputDir: config.output.dir });
-      const manifest = new ManifestManager(config.output.dir);
-
+      const runtime = await createRuntime(config);
       for (const stale of staleResults) {
         reporter.fixStart(stale.url);
-
-        const explorer = new Explorer(config);
+        const explorer = new Explorer(config, { provider: runtime.provider, panel: runtime.panel ?? null, verifier: runtime.verifier ?? null });
         const result = await explorer.analyzePage(stale.url);
-
-        const pageTests = await writer.generateFromPages(result.pages);
-        const flowTests = await writer.generateFromFlows(result.flows);
-        const allTests = [...pageTests, ...flowTests];
-        await writer.writeTests(allTests);
-
-        const entries: ManifestEntry[] = allTests.map((test) => {
-          const page = result.pages.find((p) => p.url === test.url);
-          return {
-            filePath: stale.filePath,
-            url: test.url,
-            source: test.source,
-            ariaSnapshot: page?.ariaSnapshot ?? '',
-            generatedAt: new Date().toISOString(),
-            slug: stale.filePath.replace('.spec.ts', ''),
-          };
-        });
-        await manifest.addEntries(entries);
-
+        const { failures } = await generateAndPersist(result, runtime.author, { outputDir: config.output.dir, panel: runtime.panel });
+        reporter.generationFailures(failures);
         reporter.fixComplete(stale.url);
       }
     }

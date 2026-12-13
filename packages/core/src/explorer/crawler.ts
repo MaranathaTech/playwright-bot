@@ -1,3 +1,5 @@
+import { createUrlFilter } from './url-filter.js';
+
 export interface CrawlerOptions {
   strategy: 'bfs' | 'dfs';
   maxPages: number;
@@ -8,12 +10,10 @@ export interface CrawlerOptions {
 export class Crawler {
   private visited = new Set<string>();
   private frontier: string[] = [];
-  private includePatterns: RegExp[];
-  private excludePatterns: RegExp[];
+  readonly isAllowed: (url: string) => boolean;
 
   constructor(private options: CrawlerOptions) {
-    this.includePatterns = (options.include ?? []).map((p) => new RegExp(p));
-    this.excludePatterns = (options.exclude ?? []).map((p) => new RegExp(p));
+    this.isAllowed = createUrlFilter(options.include, options.exclude);
   }
 
   seed(url: string): void {
@@ -82,19 +82,5 @@ export class Crawler {
     } catch {
       return url;
     }
-  }
-
-  private isAllowed(url: string): boolean {
-    if (this.includePatterns.length > 0) {
-      const included = this.includePatterns.some((p) => p.test(url));
-      if (!included) return false;
-    }
-
-    if (this.excludePatterns.length > 0) {
-      const excluded = this.excludePatterns.some((p) => p.test(url));
-      if (excluded) return false;
-    }
-
-    return true;
   }
 }

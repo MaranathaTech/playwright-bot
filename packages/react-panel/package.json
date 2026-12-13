@@ -1,6 +1,6 @@
 {
   "name": "@playwright-ai-bot/react-panel",
-  "version": "0.2.0",
+  "version": "0.3.0",
   "description": "React dev panel for playwright-bot",
   "author": "Marantha Tech <https://github.com/MaranathaTech>",
   "homepage": "https://github.com/MaranathaTech/playwright-bot#readme",
@@ -38,7 +38,7 @@
   "scripts": {
     "build": "tsup",
     "typecheck": "tsc --noEmit",
-    "test": "vitest run",
+    "test": "vitest run --passWithNoTests",
     "dev": "tsup --watch",
     "clean": "rm -rf dist .turbo"
   },

@@ -1,24 +1,13 @@
-import {
-  Explorer,
-  defineConfig,
-  TestWriter,
-  createProvider,
-  ManifestManager,
-  urlToFilename,
-} from '@playwright-ai-bot/core';
-import type { PlaywrightBotConfig, ManifestEntry } from '@playwright-ai-bot/core';
+import { Explorer, createRuntime, generateAndPersist, urlToFilename } from '@playwright-ai-bot/core';
+import type { PlaywrightBotConfig, UserFlow } from '@playwright-ai-bot/core';
 import { existsSync } from 'fs';
 import { join } from 'path';
 import { loadConfig } from '../config-loader.js';
+import { buildCliConfig } from '../cli-config.js';
+import type { CliConfigOptions } from '../cli-config.js';
 import { ConsoleReporter } from '../reporter.js';
 
-interface GeneratePageOptions {
-  depth: string;
-  output: string;
-  provider: string;
-  model?: string;
-  headed: boolean;
-  authState?: string;
+interface GeneratePageOptions extends CliConfigOptions {
   update: boolean;
   dryRun: boolean;
   config?: string;
@@ -30,32 +19,7 @@ export async function generatePageCommand(url: string, options: GeneratePageOpti
   try {
     const fileConfig = await loadConfig(options.config);
 
-    const config = defineConfig({
-      ...fileConfig,
-      baseUrl: url,
-      ai: {
-        ...fileConfig?.ai,
-        provider: options.provider as PlaywrightBotConfig['ai']['provider'],
-        model: options.model ?? fileConfig?.ai?.model,
-      },
-      explore: {
-        ...fileConfig?.explore,
-        depth: parseInt(options.depth, 10) as 1 | 2,
-        maxPages: 1,
-      },
-      browser: {
-        ...fileConfig?.browser,
-        headed: options.headed,
-      },
-      auth: {
-        ...fileConfig?.auth,
-        ...(options.authState ? { storageState: options.authState } : {}),
-      },
-      output: {
-        ...fileConfig?.output,
-        dir: options.output,
-      },
-    });
+    const config = buildCliConfig(url, options, fileConfig, { explore: { maxPages: 1 } });
 
     // Check if test file already exists
     const slug = urlToFilename(url);
@@ -70,7 +34,8 @@ export async function generatePageCommand(url: string, options: GeneratePageOpti
 
     reporter.pageGenerateStart(url, options.update);
 
-    const explorer = new Explorer(config);
+    const runtime = await createRuntime(config);
+    const explorer = new Explorer(config, { provider: runtime.provider, panel: runtime.panel ?? null, verifier: runtime.verifier ?? null });
 
     explorer.on('page:start', (pageUrl: string, index: number) => {
       reporter.pageStart(pageUrl, index);
@@ -88,44 +53,26 @@ export async function generatePageCommand(url: string, options: GeneratePageOpti
       reporter.flowStart(objective);
     });
 
-    explorer.on('flow:complete', () => {
-      reporter.flowComplete();
+    explorer.on('flow:complete', (flow: UserFlow) => {
+      reporter.flowComplete(flow);
     });
 
     const result = await explorer.analyzePage(url);
 
-    // Generate tests
     reporter.generatingTests();
-    const provider = await createProvider(config.ai);
-    const writer = new TestWriter(provider, {
+    const { tests, failures } = await generateAndPersist(result, runtime.author, {
       outputDir: config.output.dir,
       dryRun: options.dryRun,
+      panel: runtime.panel,
+      runner: runtime.runner,
+      maxRepairs: config.execution.maxRepairs,
+      onReview: (test) => reporter.testReviewed(test),
     });
+    reporter.runSummary(tests);
+    reporter.reviewSummary(tests);
+    reporter.generationFailures(failures);
 
-    const pageTests = await writer.generateFromPages(result.pages);
-    const flowTests = await writer.generateFromFlows(result.flows);
-    const allTests = [...pageTests, ...flowTests];
-
-    if (!options.dryRun) {
-      await writer.writeTests(allTests);
-
-      // Update manifest
-      const manifest = new ManifestManager(config.output.dir);
-      const entries: ManifestEntry[] = allTests.map((test) => {
-        const page = result.pages.find((p) => p.url === test.url);
-        return {
-          filePath: `${slug}.spec.ts`,
-          url: test.url,
-          source: test.source,
-          ariaSnapshot: page?.ariaSnapshot ?? '',
-          generatedAt: new Date().toISOString(),
-          slug,
-        };
-      });
-      await manifest.addEntries(entries);
-    }
-
-    reporter.complete(result.pagesExplored, allTests.length, result.duration, options.dryRun);
+    reporter.complete(result.pagesExplored, tests.length, result.duration, options.dryRun);
   } catch (err) {
     reporter.error(err instanceof Error ? err : new Error(String(err)));
     process.exit(1);

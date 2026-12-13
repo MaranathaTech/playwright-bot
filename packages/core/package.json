@@ -1,6 +1,6 @@
 {
   "name": "@playwright-ai-bot/core",
-  "version": "0.2.0",
+  "version": "0.3.0",
   "description": "AI-powered Playwright test generation engine",
   "author": "Marantha Tech <https://github.com/MaranathaTech>",
   "homepage": "https://github.com/MaranathaTech/playwright-bot#readme",
@@ -34,11 +34,15 @@
       "types": "./dist/index.d.ts"
     }
   },
-  "files": ["dist", "README.md"],
+  "files": [
+    "dist",
+    "README.md"
+  ],
   "scripts": {
     "build": "tsup",
     "typecheck": "tsc --noEmit",
     "test": "vitest run",
+    "test:integration": "vitest run --config vitest.integration.config.ts",
     "dev": "tsup --watch",
     "clean": "rm -rf dist .turbo"
   },
@@ -52,6 +56,7 @@
     "zod": "^3.24.0"
   },
   "devDependencies": {
+    "@playwright/test": "1.59.1",
     "playwright-core": "^1.50.0",
     "tsup": "^8.3.0",
     "typescript": "^5.7.0",

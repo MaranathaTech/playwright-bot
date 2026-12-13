@@ -21,15 +21,21 @@ export class BrowserManager {
     };
 
     this.browser = await chromium.launch(launchOptions);
-    this.context = await this.browser.newContext({
+    this.context = await this.newContext({ withStorageState: true });
+
+    return this.context;
+  }
+
+  /** Creates an isolated context on the launched browser, optionally with the configured storage state. */
+  async newContext(opts: { withStorageState: boolean }): Promise<BrowserContext> {
+    if (!this.browser) throw new Error('Browser not launched. Call launch() first.');
+    return this.browser.newContext({
       viewport: {
         width: this.options.viewportWidth ?? 1280,
         height: this.options.viewportHeight ?? 720,
       },
-      storageState: this.options.storageState,
+      storageState: opts.withStorageState ? this.options.storageState : undefined,
     });
-
-    return this.context;
   }
 
   getContext(): BrowserContext {
